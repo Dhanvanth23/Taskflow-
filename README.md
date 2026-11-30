@@ -92,18 +92,21 @@ Deploy `backend/` to Render, Railway, or Fly.io using `backend/Dockerfile` or `b
 
 ---
 
-## 5. Deploying `worker/` (Persistent Background Worker)
+## 5. Deploying `worker/` via GitHub Actions (Recommended, Free & Independent of Render)
 
-Deploy `worker/` as a **Background Worker** (Render Background Worker, Railway service, or Docker container) using `worker/Dockerfile` from the repository root:
-- **Docker Build Context**: repository root (`.`)
-- **Dockerfile Path**: `worker/Dockerfile`
-- **Run only 1 instance** (Firestore transactions also protect against duplicates if a restart overlaps).
-- **Environment Variables**:
-  - `FIREBASE_SERVICE_ACCOUNT_JSON`
-  - `FIREBASE_PROJECT_ID`
-  - `FRONTEND_URL` (your Vercel URL)
-  - `TIMEZONE=Asia/Kolkata`
-  - `SCHEDULER_POLL_INTERVAL_SECONDS=15`
+Instead of paying for an always-on worker or relying on Render's sleeping free web service, TaskFlow includes a lightweight one-shot worker ([`worker/run_once.py`](worker/run_once.py)) and workflow ([`.github/workflows/reminders.yml`](.github/workflows/reminders.yml)) that runs every **5 minutes** via GitHub Actions:
+
+1. **Add GitHub Repository Secrets** (**GitHub Repo → Settings → Secrets and variables → Actions → New repository secret**):
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` = *(paste the full JSON contents of your Firebase Admin service account file)*
+   - `FIREBASE_PROJECT_ID` = `taskflow-1fd6c`
+   - `FRONTEND_URL` = `https://<your-vercel-app>.vercel.app` *(used for HTTPS notification click links)*
+2. **Enable the Workflow**:
+   - Go to the **Actions** tab in your GitHub repository.
+   - Select **TaskFlow Scheduled Reminders** and click **Enable workflow** if prompted.
+3. **Manual Test Run**:
+   - In **Actions → TaskFlow Scheduled Reminders**, click **Run workflow** (`workflow_dispatch`) to trigger `worker/run_once.py` immediately and inspect the logs (`checked=... sent=... skipped=... failed=...`).
+
+*(Alternatively, `worker/Dockerfile` is still available if you ever want to run `worker/worker.py` on Northflank or Railway.)*
 
 ---
 

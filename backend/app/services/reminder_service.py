@@ -280,9 +280,21 @@ def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
                 }
                 if recurrence_type == "daily":
                     settings = get_settings()
+                    prefs_snap = (
+                        db.collection("users")
+                        .document(user_id)
+                        .collection("settings")
+                        .document("agent")
+                        .get()
+                    )
+                    user_tz = (
+                        (prefs_snap.to_dict() or {}).get("timezone")
+                        if prefs_snap.exists
+                        else None
+                    ) or settings.timezone
                     next_slot_utc = compute_next_recurrence_utc(
                         recurrence_type="daily",
-                        tz_name=settings.timezone,
+                        tz_name=user_tz,
                         after_utc=sent_at,
                         skip_today=False,
                     )
@@ -311,9 +323,12 @@ def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
                 stats["sent"] += 1
             else:
                 reason = send_result.get("reason", "fcm_delivery_failed")
+                attempt = int(claimed.get("attemptCount", 1))
+                # Retry transient FCM failures up to 3 attempts; fail immediately if no active tokens
+                next_status = "failed" if (reason == "no_active_tokens" or attempt >= 3) else "scheduled"
                 job_ref.set(
                     {
-                        "status": "failed",
+                        "status": next_status,
                         "error": reason,
                         "updatedAt": sent_at,
                     },
@@ -322,8 +337,10 @@ def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
                 stats["failed"] += 1
         except Exception as exc:
             logger.exception("Error processing reminder job %s: %s", reminder_id, exc)
+            attempt = int(claimed.get("attemptCount", 1))
+            next_status = "failed" if attempt >= 3 else "scheduled"
             job_ref.set(
-                {"status": "failed", "error": str(exc), "updatedAt": utc_now()},
+                {"status": next_status, "error": str(exc), "updatedAt": utc_now()},
                 merge=True,
             )
             stats["failed"] += 1
