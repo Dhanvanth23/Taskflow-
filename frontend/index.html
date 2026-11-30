@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="description" content="TaskFlow – Mobile-first task manager with real push notifications and accountability reminders." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>TaskFlow – Accountability &amp; Tasks</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/icons/icon-192.png" alt="TaskFlow" class="brand-icon" />
+          <div>
+            <h1 class="brand-title">TaskFlow</h1>
+            <span class="brand-sub">Accountability Reminders</span>
+          </div>
+        </div>
+        <div id="header-actions" class="header-actions hidden">
+          <button id="install-pwa-btn" class="btn btn-secondary btn-sm hidden" type="button">Install App</button>
+          <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Offline Banner -->
+    <div id="offline-banner" class="offline-banner hidden">
+      You are currently offline. Changes require an active internet connection.
+    </div>
+
+    <!-- Auth View -->
+    <main id="auth-view" class="container auth-container">
+      <section class="card auth-card">
+        <h2>Welcome to TaskFlow</h2>
+        <p class="muted">Sign in to sync your tasks and receive mobile accountability reminders even when the app is closed.</p>
+
+        <div id="auth-redirect-notice" class="alert alert-info hidden">
+          Sign in to respond to your task reminder.
+        </div>
+
+        <form id="auth-form" class="stack">
+          <div class="field">
+            <label for="auth-email">Email</label>
+            <input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••" />
+          </div>
+          <div class="btn-row">
+            <button id="signin-btn" type="submit" class="btn btn-primary">Sign In</button>
+            <button id="signup-btn" type="button" class="btn btn-secondary">Create Account</button>
+          </div>
+        </form>
+
+        <div class="divider"><span>or</span></div>
+        <button id="google-signin-btn" type="button" class="btn btn-outline full-width">
+          Continue with Google
+        </button>
+        <p id="auth-error" class="error-text hidden"></p>
+      </section>
+    </main>
+
+    <!-- Main Authenticated Shell -->
+    <main id="main-view" class="container hidden">
+      <!-- Navigation Tabs -->
+      <nav class="tabs" aria-label="Primary">
+        <button class="tab-btn active" data-tab="dashboard" type="button">Tasks</button>
+        <button class="tab-btn" data-tab="notifications" type="button">Notifications</button>
+        <button class="tab-btn" data-tab="history" type="button">History</button>
+      </nav>
+
+      <!-- TAB 1: Dashboard -->
+      <section id="tab-dashboard" class="tab-panel">
+        <!-- Stats Grid -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Total</span>
+            <strong id="stat-total" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Pending</span>
+            <strong id="stat-pending" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Completed</span>
+            <strong id="stat-completed" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Reminders</span>
+            <strong id="stat-reminders" class="stat-value">0</strong>
+          </div>
+        </div>
+
+        <!-- Create / Edit Task Card -->
+        <section class="card">
+          <div class="card-header">
+            <h2 id="task-form-title">New Task</h2>
+            <button id="reset-task-form-btn" type="button" class="btn btn-ghost btn-sm hidden">Cancel Edit</button>
+          </div>
+          <form id="task-form" class="stack">
+            <input type="hidden" id="task-edit-id" value="" />
+            <div class="field">
+              <label for="task-title">Task Title</label>
+              <input id="task-title" type="text" required maxlength="200" placeholder="e.g., Practice DSA" />
+            </div>
+            <div class="field">
+              <label for="task-description">Description (optional)</label>
+              <textarea id="task-description" rows="2" maxlength="2000" placeholder="Notes or acceptance criteria"></textarea>
+            </div>
+            <div class="field">
+              <label for="task-priority">Priority</label>
+              <select id="task-priority">
+                <option value="low">Low</option>
+                <option value="medium" selected>Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label>Task Schedule</label>
+              <div class="schedule-pills" role="group" aria-label="Schedule Type">
+                <button type="button" class="sched-btn active" data-recurrence="daily">Daily</button>
+                <button type="button" class="sched-btn" data-recurrence="weekly">Weekly</button>
+                <button type="button" class="sched-btn" data-recurrence="none">Custom</button>
+              </div>
+              <input type="hidden" id="task-recurrence-type" value="daily" />
+            </div>
+
+            <!-- Daily Info (Automatic slots, no day/time picker needed) -->
+            <div id="daily-schedule-info" class="alert alert-info">
+              Reminds automatically every day at <strong>11:00 AM, 4:00 PM, 7:00 PM &amp; 10:00 PM IST</strong>.
+            </div>
+
+            <!-- Weekly Info & Optional Day Selection -->
+            <div id="weekly-schedule-fields" class="stack hidden">
+              <div class="alert alert-info">
+                Reminds <strong>once a day</strong> on the selected weekday at <strong>11:00 AM IST</strong>.
+              </div>
+              <div class="field">
+                <label>Repeat on Day(s)</label>
+                <div class="weekday-grid">
+                  <button type="button" class="day-chip" data-day="0">Mon</button>
+                  <button type="button" class="day-chip" data-day="1">Tue</button>
+                  <button type="button" class="day-chip" data-day="2">Wed</button>
+                  <button type="button" class="day-chip" data-day="3">Thu</button>
+                  <button type="button" class="day-chip" data-day="4">Fri</button>
+                  <button type="button" class="day-chip" data-day="5">Sat</button>
+                  <button type="button" class="day-chip" data-day="6">Sun</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Task Fields -->
+            <div id="custom-schedule-fields" class="stack hidden">
+              <div class="form-row">
+                <div class="field">
+                  <label for="task-duration-mins">Estimated Duration (min)</label>
+                  <input id="task-duration-mins" type="number" min="5" max="480" value="30" />
+                </div>
+                <div class="field">
+                  <label for="task-deadline-at">Deadline (optional, IST)</label>
+                  <input id="task-deadline-at" type="datetime-local" />
+                </div>
+              </div>
+              <div class="reminder-toggle-box">
+                <label class="checkbox-label" for="task-ai-schedule">
+                  <input id="task-ai-schedule" type="checkbox" checked />
+                  <span>Let AI Agent auto-schedule best slot</span>
+                </label>
+              </div>
+              <div class="reminder-toggle-box">
+                <label class="checkbox-label" for="task-reminder-enabled">
+                  <input id="task-reminder-enabled" type="checkbox" checked />
+                  <span>Enable Push Accountability Reminder (IST)</span>
+                </label>
+              </div>
+              <div id="task-reminder-fields" class="stack hidden">
+                <div class="field">
+                  <label for="task-reminder-at">Manual Reminder Override (Asia/Kolkata)</label>
+                  <input id="task-reminder-at" type="datetime-local" />
+                  <div class="quick-chips">
+                    <button type="button" class="chip-btn" data-quick-mins="2">+2 min (Test)</button>
+                    <button type="button" class="chip-btn" data-quick-mins="15">+15 min</button>
+                    <button type="button" class="chip-btn" data-quick-mins="60">+1 hour</button>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="field">
+                    <label for="task-max-reminders">Max Follow-ups</label>
+                    <input id="task-max-reminders" type="number" min="1" max="20" value="5" />
+                  </div>
+                  <div class="field">
+                    <label for="task-followup-interval">Default Follow-up (min)</label>
+                    <input id="task-followup-interval" type="number" min="1" max="1440" value="15" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button id="save-task-btn" type="submit" class="btn btn-primary full-width">Save Task</button>
+          </form>
+        </section>
+
+        <!-- Task List -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Your Tasks</h2>
+            <div class="filter-pills">
+              <button type="button" class="pill-btn active" data-filter="all">All</button>
+              <button type="button" class="pill-btn" data-filter="daily">Daily</button>
+              <button type="button" class="pill-btn" data-filter="weekly">Weekly</button>
+              <button type="button" class="pill-btn" data-filter="pending">Pending</button>
+              <button type="button" class="pill-btn" data-filter="completed">Completed</button>
+            </div>
+          </div>
+          <div id="task-list" class="task-list"></div>
+        </section>
+      </section>
+
+      <!-- TAB 2: Notification Settings Card -->
+      <section id="tab-notifications" class="tab-panel hidden">
+        <section class="card notification-card">
+          <h2>Push Notification Settings</h2>
+          <p class="muted">
+            Enable mobile push notifications so TaskFlow can remind you when tasks are due—even when the browser is closed or your phone screen is locked.
+          </p>
+
+          <div class="status-grid">
+            <div class="status-item">
+              <span class="status-label">Push Status</span>
+              <span id="notif-permission-badge" class="badge badge-neutral">Notifications not enabled</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Device Registration</span>
+              <span id="notif-device-badge" class="badge badge-neutral">Not registered</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Active Devices</span>
+              <strong id="notif-device-count">0</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Last Successful Test</span>
+              <span id="notif-last-test" class="muted">Never</span>
+            </div>
+          </div>
+
+          <div id="notif-feedback" class="alert hidden"></div>
+
+          <div class="stack">
+            <button id="enable-notif-btn" type="button" class="btn btn-primary full-width">
+              Enable Notifications
+            </button>
+            <button id="test-notif-btn" type="button" class="btn btn-secondary full-width">
+              Send Test Notification
+            </button>
+            <button id="disable-notif-btn" type="button" class="btn btn-outline full-width">
+              Disable Notifications
+            </button>
+          </div>
+
+          <hr class="sep" />
+
+          <h3>Reminder Preferences</h3>
+          <div class="form-row">
+            <div class="field">
+              <label for="pref-max-reminders">Default Max Reminders</label>
+              <input id="pref-max-reminders" type="number" min="1" max="20" value="5" />
+            </div>
+            <div class="field">
+              <label for="pref-followup-interval">Default Snooze / Follow-up (min)</label>
+              <input id="pref-followup-interval" type="number" min="1" max="1440" value="15" />
+            </div>
+          </div>
+          <button id="save-prefs-btn" type="button" class="btn btn-secondary full-width">
+            Save Preferences
+          </button>
+        </section>
+
+        <!-- AI Agent Settings Card -->
+        <section class="card">
+          <h2>AI Scheduling Agent Settings</h2>
+          <p class="muted">Configure autonomous scheduling, working hours, and postponement limits.</p>
+          <div class="stack">
+            <label class="checkbox-label" for="agent-ai-scheduling">
+              <input id="agent-ai-scheduling" type="checkbox" checked />
+              <span>Enable automatic AI scheduling</span>
+            </label>
+            <label class="checkbox-label" for="agent-ai-rescheduling">
+              <input id="agent-ai-rescheduling" type="checkbox" checked />
+              <span>Enable autonomous AI rescheduling</span>
+            </label>
+            <div class="form-row">
+              <div class="field">
+                <label for="agent-work-start">Work Start Hour (0–23)</label>
+                <input id="agent-work-start" type="number" min="0" max="22" value="9" />
+              </div>
+              <div class="field">
+                <label for="agent-work-end">Work End Hour (1–23)</label>
+                <input id="agent-work-end" type="number" min="1" max="23" value="21" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="agent-quiet-start">Quiet Start Hour (0–23)</label>
+                <input id="agent-quiet-start" type="number" min="0" max="23" value="22" />
+              </div>
+              <div class="field">
+                <label for="agent-quiet-end">Quiet End Hour (0–23)</label>
+                <input id="agent-quiet-end" type="number" min="0" max="23" value="7" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="agent-max-postponements">Max Postponements</label>
+                <input id="agent-max-postponements" type="number" min="1" max="20" value="3" />
+              </div>
+              <div class="field">
+                <label for="agent-timezone">Timezone</label>
+                <input id="agent-timezone" type="text" value="Asia/Kolkata" />
+              </div>
+            </div>
+            <button id="save-agent-settings-btn" type="button" class="btn btn-primary full-width">
+              Save AI Agent Settings
+            </button>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 3: Reminder History -->
+      <section id="tab-history" class="tab-panel hidden">
+        <section class="card">
+          <div class="card-header">
+            <h2>Reminder History</h2>
+            <button id="refresh-history-btn" type="button" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </section>
+      </section>
+
+      <!-- TASK RESPONSE SCREEN (Mobile-friendly Accountability Screen) -->
+      <section id="response-view" class="tab-panel hidden">
+        <section class="card response-card">
+          <div class="card-header">
+            <span class="badge badge-info">Accountability Check</span>
+            <button id="back-to-dashboard-btn" type="button" class="btn btn-ghost btn-sm">Dashboard</button>
+          </div>
+
+          <div id="response-loading" class="muted">Loading reminder details...</div>
+
+          <div id="response-unavailable" class="hidden stack">
+            <h2 id="response-unavailable-title">Task Unavailable</h2>
+            <p id="response-unavailable-msg" class="muted"></p>
+            <button id="unavailable-back-btn" type="button" class="btn btn-primary full-width">
+              Return to Dashboard
+            </button>
+          </div>
+
+          <div id="response-content" class="hidden stack">
+            <h2 id="response-task-title" class="response-title"></h2>
+            <p id="response-task-desc" class="muted"></p>
+            <p id="response-task-meta" class="meta-line"></p>
+
+            <div class="response-prompt-box">
+              Did you complete this task?
+            </div>
+
+            <!-- Primary Large Touch Buttons (>= 44px) -->
+            <div id="response-primary-actions" class="stack">
+              <button id="resp-done-btn" type="button" class="btn btn-success btn-lg full-width">
+                Completed
+              </button>
+              <button id="resp-not-done-btn" type="button" class="btn btn-danger btn-lg full-width">
+                Not Done
+              </button>
+              <button id="resp-snooze-btn" type="button" class="btn btn-secondary btn-lg full-width">
+                Snooze
+              </button>
+            </div>
+
+            <!-- Not Done Reschedule Panel -->
+            <div id="resp-not-done-panel" class="hidden stack subpanel">
+              <h3>Task not completed yet.</h3>
+              <div class="field">
+                <label for="resp-not-done-reason">Reason (optional, helps AI pick a better slot)</label>
+                <input id="resp-not-done-reason" type="text" maxlength="300" placeholder="e.g., I'm busy in a meeting" />
+              </div>
+              <button id="resp-ai-reschedule-btn" type="button" class="btn btn-primary full-width">
+                Let AI Agent Reschedule
+              </button>
+              <p class="muted">Or manually override reminder time:</p>
+              <div class="option-grid">
+                <button type="button" class="btn btn-outline reschedule-opt" data-option="15m">15 minutes</button>
+                <button type="button" class="btn btn-outline reschedule-opt" data-option="30m">30 minutes</button>
+                <button type="button" class="btn btn-outline reschedule-opt" data-option="1h">1 hour</button>
+                <button type="button" class="btn btn-outline reschedule-opt" data-option="tonight">Tonight (9 PM)</button>
+                <button type="button" class="btn btn-outline reschedule-opt" data-option="tomorrow">Tomorrow (9 AM)</button>
+              </div>
+              <div class="field">
+                <label for="resp-custom-dt">Custom date and time (IST)</label>
+                <input id="resp-custom-dt" type="datetime-local" />
+              </div>
+              <button id="resp-custom-submit-btn" type="button" class="btn btn-primary full-width">
+                Schedule Custom Reminder
+              </button>
+              <button id="resp-cancel-not-done" type="button" class="btn btn-ghost full-width">Back</button>
+            </div>
+
+            <!-- Snooze Panel -->
+            <div id="resp-snooze-panel" class="hidden stack subpanel">
+              <h3>Snooze Reminder</h3>
+              <p class="muted">Pick how long to snooze this reminder:</p>
+              <div class="option-grid">
+                <button type="button" class="btn btn-outline snooze-opt" data-option="5m">5 minutes</button>
+                <button type="button" class="btn btn-outline snooze-opt" data-option="15m">15 minutes</button>
+                <button type="button" class="btn btn-outline snooze-opt" data-option="30m">30 minutes</button>
+                <button type="button" class="btn btn-outline snooze-opt" data-option="1h">1 hour</button>
+              </div>
+              <button id="resp-cancel-snooze" type="button" class="btn btn-ghost full-width">Back</button>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Firebase Compat SDKs (v10.14.1) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+
+  <script src="/js/config.js"></script>
+  <script src="/js/notifications.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

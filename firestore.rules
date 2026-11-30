@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /tasks/{taskId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /notificationTokens/{tokenId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /reminderHistory/{historyId} {
+        allow read: if isOwner(userId);
+        // History is written by the trusted backend/worker via Admin SDK
+        allow write: if false;
+      }
+
+      match /settings/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /agentDecisions/{decisionId} {
+        allow read: if isOwner(userId);
+        // Agent decisions are written by the trusted backend via Admin SDK
+        allow write: if false;
+      }
+    }
+
+    // Persistent reminder jobs are managed exclusively by the backend API and worker via Admin SDK
+    match /reminderJobs/{reminderId} {
+      allow read, write: if false;
+    }
+  }
+}
