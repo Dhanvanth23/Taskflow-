@@ -1,6 +1,7 @@
 """Modular Gemini LLM provider using the official Gemini REST API via httpx."""
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -44,7 +45,11 @@ class GeminiProvider:
         if not self.is_configured():
             raise LLMUnavailableError("GEMINI_API_KEY is not configured.")
 
-        url = f"{self.BASE_URL}/{self.model}:generateContent"
+        models_to_try: List[str] = [self.model]
+        for fb in ("gemini-3.1-flash-lite-preview", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
+            if fb not in models_to_try:
+                models_to_try.append(fb)
+
         payload: Dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
@@ -56,18 +61,49 @@ class GeminiProvider:
         if function_declarations:
             payload["tools"] = [{"functionDeclarations": function_declarations}]
 
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.post(url, params={"key": self.api_key}, json=payload)
-        except httpx.TimeoutException as exc:
-            raise LLMUnavailableError("Gemini API request timed out.") from exc
-        except httpx.HTTPError as exc:
-            raise LLMUnavailableError(f"Gemini API network error: {exc}") from exc
+        last_err: Optional[Exception] = None
+        resp: Optional[httpx.Response] = None
 
-        if resp.status_code == 429:
-            raise LLMUnavailableError("Gemini API rate limit exceeded.")
-        if resp.status_code >= 400:
-            raise LLMUnavailableError(f"Gemini API error ({resp.status_code}): {resp.text[:300]}")
+        for model_name in models_to_try:
+            url = f"{self.BASE_URL}/{model_name}:generateContent"
+            for attempt in range(2):
+                try:
+                    with httpx.Client(timeout=self.timeout) as client:
+                        resp = client.post(url, params={"key": self.api_key}, json=payload)
+                except httpx.TimeoutException as exc:
+                    last_err = LLMUnavailableError("Gemini API request timed out.")
+                    if attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    break
+                except httpx.HTTPError as exc:
+                    raise LLMUnavailableError(f"Gemini API network error: {exc}") from exc
+
+                if resp.status_code in (429, 503):
+                    last_err = LLMUnavailableError(
+                        f"Gemini API error ({resp.status_code}): {resp.text[:300]}"
+                    )
+                    if attempt == 0:
+                        time.sleep(1.0)
+                        continue
+                    break  # try next fallback model
+                if resp.status_code == 404:
+                    last_err = LLMUnavailableError(
+                        f"Gemini API error (404): {resp.text[:300]}"
+                    )
+                    break  # try next fallback model
+                if resp.status_code >= 400:
+                    raise LLMUnavailableError(
+                        f"Gemini API error ({resp.status_code}): {resp.text[:300]}"
+                    )
+                # Success!
+                last_err = None
+                break
+            if last_err is None and resp is not None and resp.status_code < 400:
+                break
+
+        if last_err is not None or resp is None:
+            raise last_err or LLMUnavailableError("Gemini API unavailable.")
 
         try:
             data = resp.json()
