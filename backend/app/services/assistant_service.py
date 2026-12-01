@@ -497,7 +497,7 @@ def _build_tool_handlers(
 
 
 def _fallback_assistant_reply(
-    db: Any, user_id: str, message: str, tz_name: str
+    db: Any, user_id: str, message: str, tz_name: str, error_reason: Optional[str] = None
 ) -> tuple[str, List[Dict[str, Any]]]:
     """Graceful deterministic fallback when Gemini API is unavailable."""
     lower = message.lower()
@@ -528,8 +528,9 @@ def _fallback_assistant_reply(
             actions,
         )
 
+    detail = f" ({error_reason})" if error_reason else ""
     return (
-        "AI assistant is temporarily unavailable (check GEMINI_API_KEY). "
+        f"AI assistant is temporarily unavailable{detail}. "
         "You can still use the task form, timeline controls, and manual LeetCode logger directly.",
         actions,
     )
@@ -570,6 +571,7 @@ def handle_assistant_chat(
     llm = provider or GeminiProvider()
     reply_text = ""
     used_llm = False
+    llm_error: Optional[str] = None
 
     if llm.is_configured():
         handlers = _build_tool_handlers(db, user_id, action_log)
@@ -590,10 +592,15 @@ def handle_assistant_chat(
             reply_text = loop_res.get("text") or "Done. I've updated your tasks and schedule."
             used_llm = True
         except LLMUnavailableError as exc:
-            logger.warning("Gemini assistant unavailable, using fallback: %s", exc)
+            llm_error = str(exc).split("?key=")[0][:180]
+            logger.warning("Gemini assistant unavailable, using fallback: %s", llm_error)
+    else:
+        llm_error = "GEMINI_API_KEY is not set on the backend"
 
     if not used_llm:
-        reply_text, fb_actions = _fallback_assistant_reply(db, user_id, message, tz_name)
+        reply_text, fb_actions = _fallback_assistant_reply(
+            db, user_id, message, tz_name, error_reason=llm_error
+        )
         action_log.extend(fb_actions)
 
     saved = _save_message(
