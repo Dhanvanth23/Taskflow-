@@ -276,6 +276,28 @@ def agent_schedule_new_task(
     )
     slots = slots_info.get("slots") or []
     if not slots:
+        # If deadline is in the future (> 2 min away) but shorter than full duration,
+        # still schedule an urgent reminder before the deadline so the user is notified.
+        dl_utc = to_utc_datetime(deadline_iso) if deadline_iso else None
+        now = utc_now()
+        if dl_utc and dl_utc > now + timedelta(minutes=2):
+            urgent_start = max(now + timedelta(minutes=1), dl_utc - timedelta(minutes=5))
+            urgent_reason = (
+                f"Deadline is soon ({dl_utc.astimezone(get_tz(prefs.get('timezone', 'Asia/Kolkata'))).strftime('%I:%M %p')}) — "
+                "scheduled an urgent reminder before your deadline."
+            )
+            res = agent_tools.schedule_task(
+                db,
+                user_id=user_id,
+                task_id=task_id,
+                start_at_iso=urgent_start.isoformat(),
+                duration_minutes=min(duration, max(5, int((dl_utc - urgent_start).total_seconds() // 60))),
+                reason=urgent_reason,
+                scheduled_by_ai=True,
+                used_llm=False,
+            )
+            return {**res, "usedLlm": False}
+
         reason = slots_info.get("reason") or "No available conflict-free slot found before deadline."
         agent_tools.record_agent_decision(
             db,

@@ -172,15 +172,15 @@ def test_deadline_enforcement_asks_user_instead_of_inventing(client: TestClient)
         "/api/agent/settings",
         json={"workStartHour": 0, "workEndHour": 23, "quietStartHour": 23, "quietEndHour": 0},
     )
-    # Deadline only 10 minutes from now, but task needs 60 minutes
-    tight_deadline = (utc_now() + timedelta(minutes=10)).isoformat()
+    # Deadline only 1 minute from now, but task needs 60 minutes -> cannot fit, ask user
+    impossible_deadline = (utc_now() + timedelta(minutes=1)).isoformat()
     res = client.post(
         "/api/tasks",
         json={
             "title": "Impossible Deadline Task",
             "recurrenceType": "none",
             "estimatedDurationMinutes": 60,
-            "deadlineAt": tight_deadline,
+            "deadlineAt": impossible_deadline,
             "aiSchedule": True,
         },
     )
@@ -188,6 +188,21 @@ def test_deadline_enforcement_asks_user_instead_of_inventing(client: TestClient)
     data = res.json()
     assert data["agentResult"]["status"] == "needs_user_input"
     assert data.get("activeReminderId") is None
+
+    # Deadline 10 minutes from now (> 2 min) -> schedules urgent reminder before deadline
+    tight_deadline = (utc_now() + timedelta(minutes=10)).isoformat()
+    res2 = client.post(
+        "/api/tasks",
+        json={
+            "title": "Urgent 10m Deadline Task",
+            "recurrenceType": "none",
+            "estimatedDurationMinutes": 60,
+            "deadlineAt": tight_deadline,
+            "aiSchedule": True,
+        },
+    )
+    assert res2.status_code == 201
+    assert res2.json()["activeReminderId"] is not None
 
 
 def test_autonomous_reschedule_and_postponement_escalation(client: TestClient):
