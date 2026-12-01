@@ -32,7 +32,7 @@ class Settings(BaseModel):
     # Level 2 AI Agent / LLM Configuration
     llm_provider: str = os.getenv("LLM_PROVIDER", "gemini")
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
-    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     gemini_timeout_seconds: int = int(os.getenv("GEMINI_TIMEOUT_SECONDS", "20"))
     agent_max_tool_steps: int = int(os.getenv("AGENT_MAX_TOOL_STEPS", "6"))
 

@@ -27,7 +27,7 @@ class GeminiProvider:
     ) -> None:
         settings = get_settings()
         self.api_key = (api_key if api_key is not None else settings.gemini_api_key).strip()
-        self.model = (model if model is not None else settings.gemini_model).strip() or "gemini-2.5-flash"
+        self.model = (model if model is not None else settings.gemini_model).strip() or "gemini-3.8-flash"
         self.timeout = timeout_seconds or settings.gemini_timeout_seconds
 
     def is_configured(self) -> bool:

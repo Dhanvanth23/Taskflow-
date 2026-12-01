@@ -117,7 +117,7 @@ TaskFlow includes a bounded tool-calling AI scheduling and accountability agent 
 - **Environment Variables** (`backend/.env` or Render/Railway):
   - `LLM_PROVIDER=gemini`
   - `GEMINI_API_KEY=<your-gemini-api-key>`
-  - `GEMINI_MODEL=gemini-2.5-flash` (configurable)
+  - `GEMINI_MODEL=gemini-3.8-flash` (configurable)
   - `GEMINI_TIMEOUT_SECONDS=20`
   - `AGENT_MAX_TOOL_STEPS=6`
 - **Fallback Behavior**: If `GEMINI_API_KEY` is not set or the Gemini API is rate-limited/unavailable, the backend automatically uses its deterministic conflict-free slot finder (`find_available_slots`) so scheduling and rescheduling continue working reliably.
