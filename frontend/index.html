@@ -83,27 +83,187 @@
         <button class="tab-btn" data-tab="history" type="button">History</button>
       </nav>
 
-      <!-- TAB 1: Dashboard -->
+      <!-- TAB 1: Personal AI Assistant & Dashboard -->
       <section id="tab-dashboard" class="tab-panel">
-        <!-- Stats Grid -->
-        <div class="stats-grid">
-          <div class="stat-card">
-            <span class="stat-label">Total</span>
-            <strong id="stat-total" class="stat-value">0</strong>
+        <!-- A. Today's Overview -->
+        <section class="card overview-card">
+          <div class="card-header">
+            <div>
+              <h2 id="overview-greeting">Welcome back</h2>
+              <p id="overview-date" class="muted">Loading today's overview...</p>
+            </div>
+            <span id="overview-workload-badge" class="badge badge-info">Workload 0%</span>
           </div>
-          <div class="stat-card">
-            <span class="stat-label">Pending</span>
-            <strong id="stat-pending" class="stat-value">0</strong>
+          <div class="progress-bar-wrap" aria-label="Daily progress">
+            <div id="overview-progress-fill" class="progress-bar-fill" style="width: 0%"></div>
           </div>
-          <div class="stat-card">
-            <span class="stat-label">Completed</span>
-            <strong id="stat-completed" class="stat-value">0</strong>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">Total</span>
+              <strong id="stat-total" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Pending</span>
+              <strong id="stat-pending" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Completed</span>
+              <strong id="stat-completed" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Overdue</span>
+              <strong id="stat-overdue" class="stat-value">0</strong>
+            </div>
           </div>
-          <div class="stat-card">
-            <span class="stat-label">Reminders</span>
-            <strong id="stat-reminders" class="stat-value">0</strong>
+        </section>
+
+        <!-- Central AI Assistant Chat -->
+        <section class="card assistant-card">
+          <div class="card-header">
+            <h2>AI Personal Assistant</h2>
+            <button id="clear-chat-btn" type="button" class="btn btn-ghost btn-sm">Clear Chat</button>
           </div>
-        </div>
+          <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+          <div id="chat-typing" class="muted hidden">Assistant is thinking and updating your schedule...</div>
+          <div class="quick-chips">
+            <button type="button" class="chip-btn chat-prompt-chip" data-prompt="What should I work on right now?">What's next?</button>
+            <button type="button" class="chip-btn chat-prompt-chip" data-prompt="I have college from 9 AM to 4 PM tomorrow.">Add college 9–4</button>
+            <button type="button" class="chip-btn chat-prompt-chip" data-prompt="Plan my week.">Plan my week</button>
+            <button type="button" class="chip-btn chat-prompt-chip" data-prompt="I solved 2 LeetCode problems today.">Log 2 LeetCode</button>
+          </div>
+          <form id="chat-form" class="chat-input-row">
+            <input id="chat-input" type="text" required maxlength="2000" placeholder="Tell me your schedule, tasks, or LeetCode progress..." />
+            <button id="chat-send-btn" type="submit" class="btn btn-primary">Send</button>
+          </form>
+        </section>
+
+        <!-- C. Next Task Spotlight -->
+        <section id="next-task-card" class="card hidden">
+          <div class="card-header">
+            <h2>Next Recommended Task</h2>
+            <span id="next-task-time" class="badge badge-warning">Up Next</span>
+          </div>
+          <h3 id="next-task-title" class="task-title"></h3>
+          <p id="next-task-reason" class="meta-line ai-reason-line"></p>
+          <div class="task-actions" style="margin-top: 8px;">
+            <button id="next-task-complete-btn" type="button" class="btn btn-success btn-sm">Mark Completed</button>
+          </div>
+        </section>
+
+        <!-- B. Today's Timeline & Schedule Constraints -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Today's Timeline</h2>
+            <button id="toggle-constraint-btn" type="button" class="btn btn-secondary btn-sm">+ Block Time</button>
+          </div>
+          <form id="constraint-form" class="stack hidden subpanel" style="margin-bottom: 12px;">
+            <div class="field">
+              <label for="constraint-title">Event / College Hours</label>
+              <input id="constraint-title" type="text" required placeholder="e.g., College Classes" />
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="constraint-start">Start Time</label>
+                <input id="constraint-start" type="time" value="09:00" required />
+              </div>
+              <div class="field">
+                <label for="constraint-end">End Time</label>
+                <input id="constraint-end" type="time" value="16:00" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="constraint-date">Date (defaults to today)</label>
+              <input id="constraint-date" type="date" />
+            </div>
+            <button type="submit" class="btn btn-primary full-width">Save Blocked Time</button>
+          </form>
+          <div id="timeline-list" class="task-list"></div>
+        </section>
+
+        <!-- LeetCode Streak & Coding Tracker -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2>LeetCode &amp; Coding Tracker</h2>
+              <span class="muted" style="font-size: 0.78rem;">Manually tracked coding activity</span>
+            </div>
+            <button id="toggle-lc-form-btn" type="button" class="btn btn-secondary btn-sm">+ Log Problem</button>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">Current Streak</span>
+              <strong id="lc-current-streak" class="stat-value">0d</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Longest Streak</span>
+              <strong id="lc-longest-streak" class="stat-value">0d</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Solved Today</span>
+              <strong id="lc-today" class="stat-value">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Weekly / Total</span>
+              <strong id="lc-weekly-total" class="stat-value">0 / 0</strong>
+            </div>
+          </div>
+          <div id="lc-heatmap" class="lc-heatmap" aria-label="35-day coding activity heatmap"></div>
+          <form id="lc-form" class="stack hidden subpanel" style="margin-top: 12px;">
+            <div class="form-row">
+              <div class="field">
+                <label for="lc-number">Problem # (optional)</label>
+                <input id="lc-number" type="text" placeholder="e.g., 121" />
+              </div>
+              <div class="field">
+                <label for="lc-count">Problems Count</label>
+                <input id="lc-count" type="number" min="1" max="50" value="1" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="lc-title">Problem Title / Topic</label>
+              <input id="lc-title" type="text" placeholder="e.g., Best Time to Buy and Sell Stock (Arrays)" />
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="lc-difficulty">Difficulty</label>
+                <select id="lc-difficulty">
+                  <option value="">Not specified</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="lc-duration">Duration (min)</label>
+                <input id="lc-duration" type="number" min="1" max="600" placeholder="30" />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary full-width">Log Coding Activity</button>
+          </form>
+        </section>
+
+        <!-- E. Productivity Summary -->
+        <section class="card">
+          <h2>Productivity Summary</h2>
+          <div class="status-grid">
+            <div class="status-item">
+              <span class="status-label">Completed Today</span>
+              <strong id="prod-today">0</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Weekly Completed</span>
+              <strong id="prod-weekly">0</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Completion Rate</span>
+              <strong id="prod-rate">0%</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Postponed / Deadlines</span>
+              <strong id="prod-postponed">0 / 0</strong>
+            </div>
+          </div>
+        </section>
 
         <!-- Create / Edit Task Card -->
         <section class="card">
@@ -221,9 +381,12 @@
             <h2>Your Tasks</h2>
             <div class="filter-pills">
               <button type="button" class="pill-btn active" data-filter="all">All</button>
+              <button type="button" class="pill-btn" data-filter="today">Today</button>
+              <button type="button" class="pill-btn" data-filter="upcoming">Upcoming</button>
+              <button type="button" class="pill-btn" data-filter="overdue">Overdue</button>
+              <button type="button" class="pill-btn" data-filter="unscheduled">Unscheduled</button>
               <button type="button" class="pill-btn" data-filter="daily">Daily</button>
               <button type="button" class="pill-btn" data-filter="weekly">Weekly</button>
-              <button type="button" class="pill-btn" data-filter="pending">Pending</button>
               <button type="button" class="pill-btn" data-filter="completed">Completed</button>
             </div>
           </div>
@@ -327,6 +490,16 @@
               <div class="field">
                 <label for="agent-max-postponements">Max Postponements</label>
                 <input id="agent-max-postponements" type="number" min="1" max="20" value="3" />
+              </div>
+              <div class="field">
+                <label for="agent-break-mins">Break Between Long Tasks (min)</label>
+                <input id="agent-break-mins" type="number" min="0" max="60" value="10" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="agent-coding-goal">Daily Coding Goal</label>
+                <input id="agent-coding-goal" type="number" min="1" max="20" value="2" />
               </div>
               <div class="field">
                 <label for="agent-timezone">Timezone</label>

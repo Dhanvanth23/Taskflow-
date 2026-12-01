@@ -6,6 +6,7 @@
 
   let currentUser = null;
   let tasksCache = [];
+  let overviewBuckets = { today: [], upcoming: [], overdue: [], unscheduled: [], completed: [] };
   let currentFilter = "all";
   let pendingRoute = parseRouteParams();
   let activeResponseContext = null;
@@ -156,10 +157,166 @@
       $("agent-quiet-start").value = String(s.quietStartHour ?? 22);
       $("agent-quiet-end").value = String(s.quietEndHour ?? 7);
       $("agent-max-postponements").value = String(s.maxPostponements ?? 3);
+      $("agent-break-mins").value = String(s.breakMinutes ?? 10);
+      $("agent-coding-goal").value = String(s.dailyCodingGoal ?? 2);
       $("agent-timezone").value = s.timezone || "Asia/Kolkata";
     } catch (_err) {
       // Ignore transient load error
     }
+  }
+
+  function renderChatMessages(items) {
+    const box = $("chat-messages");
+    if (!items || !items.length) {
+      box.innerHTML = `<p class="muted">Ask me to plan your day around college hours, schedule tasks, move deadlines, or log LeetCode problems.</p>`;
+      return;
+    }
+    box.innerHTML = "";
+    for (const msg of items) {
+      const bubble = document.createElement("div");
+      bubble.className = `chat-bubble ${msg.role === "user" ? "user" : "assistant"}`;
+      bubble.textContent = msg.text || "";
+      if (msg.actions && msg.actions.length) {
+        const row = document.createElement("div");
+        row.className = "chat-actions-row";
+        for (const a of msg.actions) {
+          const badge = document.createElement("span");
+          badge.className = "badge badge-neutral";
+          badge.textContent = a.tool;
+          row.appendChild(badge);
+        }
+        bubble.appendChild(row);
+      }
+      box.appendChild(bubble);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function loadAssistantHistory() {
+    try {
+      const res = await apiRequest("/api/assistant/history", { method: "GET" });
+      renderChatMessages(res.items || []);
+    } catch (_e) {
+      // Ignore transient history error
+    }
+  }
+
+  async function loadLeetCodeSummary() {
+    try {
+      const s = await apiRequest("/api/leetcode/summary", { method: "GET" });
+      $("lc-current-streak").textContent = `${s.currentStreak || 0}d`;
+      $("lc-longest-streak").textContent = `${s.longestStreak || 0}d`;
+      $("lc-today").textContent = String(s.solvedToday || 0);
+      $("lc-weekly-total").textContent = `${s.weeklyProblems || 0} / ${s.totalSolved || 0}`;
+
+      const grid = $("lc-heatmap");
+      grid.innerHTML = "";
+      for (const cell of s.heatmap || []) {
+        const div = document.createElement("div");
+        const c = cell.count || 0;
+        const level = c >= 3 ? "l3" : c === 2 ? "l2" : c === 1 ? "l1" : "";
+        div.className = `lc-cell ${level}`;
+        div.title = `${cell.date}: ${c} problem(s)`;
+        grid.appendChild(div);
+      }
+    } catch (_e) {
+      // Ignore transient error
+    }
+  }
+
+  async function loadDashboardOverview() {
+    try {
+      const ov = await apiRequest("/api/dashboard/overview", { method: "GET" });
+      const t = ov.today || {};
+      $("overview-greeting").textContent = t.greeting || "Welcome back";
+      $("overview-date").textContent = `${t.dateDisplay || ""} • Progress ${t.progressPercent || 0}%`;
+      $("overview-workload-badge").textContent = `Workload ${t.workloadPercent || 0}%`;
+      $("overview-progress-fill").style.width = `${t.progressPercent || 0}%`;
+      $("stat-total").textContent = String(t.totalTasks || 0);
+      $("stat-pending").textContent = String(t.pendingTasks || 0);
+      $("stat-completed").textContent = String(t.completedTasks || 0);
+      $("stat-overdue").textContent = String(t.overdueTasks || 0);
+
+      overviewBuckets = ov.buckets || overviewBuckets;
+
+      // Productivity summary
+      const p = ov.productivity || {};
+      $("prod-today").textContent = String(p.completedToday || 0);
+      $("prod-weekly").textContent = String(p.weeklyCompleted || 0);
+      $("prod-rate").textContent = `${p.completionRate || 0}%`;
+      $("prod-postponed").textContent = `${p.postponedTasks || 0} / ${p.upcomingDeadlines || 0}`;
+
+      // Next Task spotlight
+      const nxt = ov.nextTask;
+      const nxtCard = $("next-task-card");
+      if (nxt) {
+        nxtCard.classList.remove("hidden");
+        $("next-task-title").textContent = `${nxt.title} (${nxt.estimatedDurationMinutes || 30}m)`;
+        $("next-task-reason").textContent = nxt.selectionReason || "";
+        $("next-task-time").textContent = nxt.scheduledStartAt
+          ? formatIstDateTime(nxt.scheduledStartAt)
+          : (nxt.priority || "medium");
+        $("next-task-complete-btn").onclick = () => quickCompleteTask(nxt.taskId);
+      } else {
+        nxtCard.classList.add("hidden");
+      }
+
+      // Today's Timeline
+      const tlEl = $("timeline-list");
+      const timeline = ov.timeline || [];
+      if (!timeline.length) {
+        tlEl.innerHTML = `<p class="muted">No tasks or blocked hours scheduled for today yet. Ask the assistant to plan your day!</p>`;
+      } else {
+        tlEl.innerHTML = "";
+        for (const item of timeline) {
+          const row = document.createElement("div");
+          row.className = `timeline-item ${item.type}`;
+          const left = document.createElement("div");
+          const titleEl = document.createElement("strong");
+          titleEl.textContent = item.title;
+          const metaEl = document.createElement("p");
+          metaEl.className = "task-meta";
+          metaEl.textContent = `${item.startLocal} – ${item.endLocal} (${item.durationMinutes}m)${item.priority ? ` • ${item.priority}` : ""}`;
+          left.appendChild(titleEl);
+          left.appendChild(metaEl);
+          row.appendChild(left);
+
+          const right = document.createElement("div");
+          if (item.type === "constraint") {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "btn btn-ghost btn-sm";
+            delBtn.textContent = "Remove";
+            delBtn.addEventListener("click", async () => {
+              await apiRequest(`/api/schedule/constraints/${encodeURIComponent(item.constraintId)}`, {
+                method: "DELETE"
+              });
+              await loadAllDashboardData();
+            });
+            right.appendChild(delBtn);
+          } else {
+            const doneBtn = document.createElement("button");
+            doneBtn.type = "button";
+            doneBtn.className = "btn btn-success btn-sm";
+            doneBtn.textContent = "Done";
+            doneBtn.addEventListener("click", () => quickCompleteTask(item.taskId));
+            right.appendChild(doneBtn);
+          }
+          row.appendChild(right);
+          tlEl.appendChild(row);
+        }
+      }
+    } catch (_e) {
+      // Ignore transient overview error
+    }
+  }
+
+  async function loadAllDashboardData() {
+    await Promise.all([
+      loadTasksAndStats(),
+      loadDashboardOverview(),
+      loadLeetCodeSummary()
+    ]);
   }
 
   function renderNotificationStatus(state) {
@@ -206,15 +363,8 @@
   // Dashboard Data
   async function loadTasksAndStats() {
     try {
-      const [tasksRes, statsRes] = await Promise.all([
-        apiRequest("/api/tasks", { method: "GET" }),
-        apiRequest("/api/tasks/stats", { method: "GET" })
-      ]);
+      const tasksRes = await apiRequest("/api/tasks", { method: "GET" });
       tasksCache = tasksRes.items || [];
-      $("stat-total").textContent = String(statsRes.total || 0);
-      $("stat-pending").textContent = String(statsRes.pending || 0);
-      $("stat-completed").textContent = String(statsRes.completed || 0);
-      $("stat-reminders").textContent = String(statsRes.activeReminders || 0);
       renderTaskList();
     } catch (err) {
       showToast(err.message, "error");
@@ -272,13 +422,22 @@
 
   function renderTaskList() {
     const listEl = $("task-list");
-    const filtered = tasksCache.filter((t) => {
-      if (currentFilter === "daily") return t.recurrenceType === "daily";
-      if (currentFilter === "weekly") return t.recurrenceType === "weekly";
-      if (currentFilter === "pending") return t.status !== "completed";
-      if (currentFilter === "completed") return t.status === "completed";
-      return true;
-    });
+    let filtered = tasksCache;
+    if (currentFilter === "today") {
+      filtered = overviewBuckets.today || [];
+    } else if (currentFilter === "upcoming") {
+      filtered = overviewBuckets.upcoming || [];
+    } else if (currentFilter === "overdue") {
+      filtered = overviewBuckets.overdue || [];
+    } else if (currentFilter === "unscheduled") {
+      filtered = overviewBuckets.unscheduled || [];
+    } else if (currentFilter === "daily") {
+      filtered = tasksCache.filter((t) => t.recurrenceType === "daily");
+    } else if (currentFilter === "weekly") {
+      filtered = tasksCache.filter((t) => t.recurrenceType === "weekly");
+    } else if (currentFilter === "completed") {
+      filtered = tasksCache.filter((t) => t.status === "completed");
+    }
 
     if (!filtered.length) {
       listEl.innerHTML = `<p class="muted">No ${currentFilter === "all" ? "" : currentFilter + " "}tasks yet.</p>`;
@@ -410,7 +569,7 @@
         body: JSON.stringify({ status: "completed" })
       });
       showToast("Task marked as completed!", "success");
-      await loadTasksAndStats();
+      await loadAllDashboardData();
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -420,7 +579,7 @@
     try {
       await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
       showToast("Task deleted.", "info");
-      await loadTasksAndStats();
+      await loadAllDashboardData();
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -772,7 +931,103 @@
           }
         }
         resetTaskForm();
-        await loadTasksAndStats();
+        await loadAllDashboardData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    // AI Assistant Chat
+    async function sendChatMessage(text) {
+      const trimmed = (text || "").trim();
+      if (!trimmed) return;
+      $("chat-typing").classList.remove("hidden");
+      $("chat-send-btn").disabled = true;
+      const clientMessageId =
+        (crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}_${Math.random()}`;
+      try {
+        await apiRequest("/api/assistant/chat", {
+          method: "POST",
+          body: JSON.stringify({ message: trimmed, clientMessageId })
+        });
+        $("chat-input").value = "";
+        await Promise.all([loadAssistantHistory(), loadAllDashboardData()]);
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        $("chat-typing").classList.add("hidden");
+        $("chat-send-btn").disabled = false;
+      }
+    }
+
+    $("chat-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendChatMessage($("chat-input").value);
+    });
+
+    document.querySelectorAll(".chat-prompt-chip").forEach((btn) => {
+      btn.addEventListener("click", () => sendChatMessage(btn.dataset.prompt));
+    });
+
+    $("clear-chat-btn").addEventListener("click", async () => {
+      try {
+        await apiRequest("/api/assistant/history", { method: "DELETE" });
+        renderChatMessages([]);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    // Schedule constraint toggle & form
+    $("toggle-constraint-btn").addEventListener("click", () => {
+      $("constraint-form").classList.toggle("hidden");
+    });
+
+    $("constraint-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest("/api/schedule/constraints", {
+          method: "POST",
+          body: JSON.stringify({
+            title: $("constraint-title").value.trim(),
+            startTime: $("constraint-start").value,
+            endTime: $("constraint-end").value,
+            date: $("constraint-date").value || null,
+            constraintType: "college"
+          })
+        });
+        $("constraint-form").reset();
+        $("constraint-form").classList.add("hidden");
+        showToast("Blocked time saved.", "success");
+        await loadAllDashboardData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    // LeetCode manual log toggle & form
+    $("toggle-lc-form-btn").addEventListener("click", () => {
+      $("lc-form").classList.toggle("hidden");
+    });
+
+    $("lc-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest("/api/leetcode/log", {
+          method: "POST",
+          body: JSON.stringify({
+            problemNumber: $("lc-number").value.trim() || null,
+            problemTitle: $("lc-title").value.trim() || null,
+            difficulty: $("lc-difficulty").value || null,
+            durationMinutes: $("lc-duration").value ? Number($("lc-duration").value) : null,
+            problemsCount: Number($("lc-count").value || 1)
+          })
+        });
+        $("lc-form").reset();
+        $("lc-count").value = "1";
+        $("lc-form").classList.add("hidden");
+        showToast("Coding activity logged!", "success");
+        await loadLeetCodeSummary();
       } catch (err) {
         showToast(err.message, "error");
       }
@@ -806,6 +1061,8 @@
             quietStartHour: Number($("agent-quiet-start").value || 22),
             quietEndHour: Number($("agent-quiet-end").value || 7),
             maxPostponements: Number($("agent-max-postponements").value || 3),
+            breakMinutes: Number($("agent-break-mins").value || 10),
+            dailyCodingGoal: Number($("agent-coding-goal").value || 2),
             timezone: $("agent-timezone").value.trim() || "Asia/Kolkata"
           })
         });
@@ -934,7 +1191,8 @@
 
       notificationManager.initMessagingIfReady();
       await Promise.all([
-        loadTasksAndStats(),
+        loadAllDashboardData(),
+        loadAssistantHistory(),
         notificationManager.refreshStatus()
       ]);
 

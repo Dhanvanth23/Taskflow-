@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .firebase_admin_client import init_firebase
-from .routers import agent, notifications, reminders, tasks
+from .routers import agent, assistant, dashboard, leetcode, notifications, reminders, tasks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -55,3 +55,6 @@ app.include_router(notifications.router)
 app.include_router(reminders.router)
 app.include_router(tasks.router)
 app.include_router(agent.router)
+app.include_router(assistant.router)
+app.include_router(dashboard.router)
+app.include_router(leetcode.router)

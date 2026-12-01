@@ -119,6 +119,8 @@ def send_push_to_user(
     sent_count = 0
     failed_count = 0
     removed_count = 0
+    message_ids: List[str] = []
+    errors: List[str] = []
 
     fcm_options = (
         messaging.WebpushFCMOptions(link=link_url)
@@ -128,38 +130,38 @@ def send_push_to_user(
 
     for doc_id, token_data in token_entries:
         token = token_data["token"]
+        # Data-only WebPush payload ensures firebase-messaging-sw.js onBackgroundMessage
+        # always runs with sound (silent: false), vibration, and Done/Not Done/Snooze actions.
         message = messaging.Message(
             token=token,
-            data={**data, "title": title, "body": body, "clickUrl": link_url},
+            data={
+                **data,
+                "title": title,
+                "body": body,
+                "clickUrl": link_url,
+                "includeActions": "true" if include_actions else "false",
+            },
             webpush=messaging.WebpushConfig(
                 headers={
                     "Urgency": "high",
                     "TTL": "3600",
                 },
-                notification=messaging.WebpushNotification(
-                    title=title,
-                    body=body,
-                    icon=f"{frontend_url}/icons/icon-192.png",
-                    badge=f"{frontend_url}/icons/badge-72.png",
-                    tag=f"taskflow-{reminder_id or task_id or 'general'}",
-                    renotify=True,
-                    require_interaction=True,
-                    actions=actions if actions else None,
-                    data={**data, "clickUrl": link_url},
-                ),
                 fcm_options=fcm_options,
             ),
         )
 
         try:
-            messaging.send(message)
+            msg_id = messaging.send(message)
             sent_count += 1
+            if msg_id:
+                message_ids.append(str(msg_id))
             if doc_id != "direct":
                 db.collection("users").document(user_id).collection(
                     "notificationTokens"
                 ).document(doc_id).set({"lastUsedAt": utc_now()}, merge=True)
         except Exception as exc:
             failed_count += 1
+            errors.append(str(exc))
             logger.warning("FCM send failed for user=%s token_doc=%s: %s", user_id, doc_id, exc)
             if doc_id != "direct" and _is_unregistered_error(exc):
                 deactivate_token(db, user_id, doc_id, str(exc))
@@ -169,4 +171,7 @@ def send_push_to_user(
         "sent": sent_count,
         "failed": failed_count,
         "removedTokens": removed_count,
+        "deliveryState": "accepted_by_fcm" if sent_count > 0 else "failed",
+        "messageIds": message_ids,
+        "errors": errors,
     }

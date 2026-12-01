@@ -21,16 +21,25 @@ from .reminder_service import (
 DEFAULT_AGENT_PREFERENCES: Dict[str, Any] = {
     "aiSchedulingEnabled": True,
     "aiReschedulingEnabled": True,
-    "workStartHour": 9,
-    "workEndHour": 21,
-    "quietStartHour": 22,
+    "workStartHour": 7,
+    "workEndHour": 22,
+    "quietStartHour": 23,
     "quietEndHour": 7,
+    "sleepStartHour": 23,
+    "sleepEndHour": 7,
+    "breakMinutes": 10,
+    "preferredTaskDuration": 45,
+    "dailyCodingGoal": 2,
     "maxPostponements": 3,
     "reminderFrequencyMinutes": 30,
     "maxRemindersPerTask": 5,
     "preferredSnoozeMinutes": [5, 15, 30, 60],
     "timezone": "Asia/Kolkata",
 }
+
+
+def _constraints_col(db: Any, user_id: str) -> Any:
+    return db.collection("users").document(user_id).collection("scheduleConstraints")
 
 
 def _tasks_col(db: Any, user_id: str) -> Any:
@@ -139,10 +148,99 @@ def get_completed_tasks(db: Any, user_id: str, limit: int = 20) -> List[Dict[str
     return items[:limit]
 
 
-def _occupied_intervals(
-    db: Any, user_id: str, exclude_task_id: Optional[str] = None
+def get_schedule_constraints(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """Return all schedule constraints (college hours, classes, blocked events)."""
+    items: List[Dict[str, Any]] = []
+    for doc in _constraints_col(db, user_id).stream():
+        d = doc.to_dict() or {}
+        d["constraintId"] = doc.id
+        items.append({k: _iso(v) for k, v in d.items()})
+    return items
+
+
+def add_schedule_constraint(
+    db: Any,
+    *,
+    user_id: str,
+    title: str,
+    start_time: str,
+    end_time: str,
+    date_iso: Optional[str] = None,
+    weekdays: Optional[List[int]] = None,
+    constraint_type: str = "college",
+) -> Dict[str, Any]:
+    """Store a blocked time constraint (e.g. college from 9 AM to 4 PM)."""
+    from ..timezone_utils import parse_hhmm
+
+    sh, sm = parse_hhmm(start_time)
+    eh, em = parse_hhmm(end_time)
+    if (eh, em) <= (sh, sm):
+        raise ValueError("end_time must be after start_time")
+
+    constraint_id = uuid.uuid4().hex
+    now = utc_now()
+    clean_days = sorted({int(d) for d in (weekdays or []) if 0 <= int(d) <= 6})
+    doc = {
+        "constraintId": constraint_id,
+        "title": title.strip(),
+        "startTime": f"{sh:02d}:{sm:02d}",
+        "endTime": f"{eh:02d}:{em:02d}",
+        "date": date_iso,
+        "weekdays": clean_days,
+        "constraintType": constraint_type,
+        "createdAt": now,
+    }
+    _constraints_col(db, user_id).document(constraint_id).set(doc)
+    return {**doc, "createdAt": now.isoformat()}
+
+
+def delete_schedule_constraint(db: Any, user_id: str, constraint_id: str) -> Dict[str, Any]:
+    ref = _constraints_col(db, user_id).document(constraint_id)
+    if not ref.get().exists:
+        raise LookupError("Schedule constraint not found")
+    ref.delete()
+    return {"status": "deleted", "constraintId": constraint_id}
+
+
+def _constraint_intervals_for_horizon(
+    db: Any, user_id: str, tz_name: str, days: int = 7
 ) -> List[Tuple[datetime, datetime, str]]:
-    """Return (start_utc, end_utc, task_id) for all pending scheduled tasks."""
+    """Expand date-specific and recurring weekday constraints into UTC intervals."""
+    from datetime import date as _date
+    from ..timezone_utils import parse_hhmm
+
+    tz = get_tz(tz_name)
+    now_local = utc_now().astimezone(tz)
+    constraints = get_schedule_constraints(db, user_id)
+    out: List[Tuple[datetime, datetime, str]] = []
+
+    for c in constraints:
+        sh, sm = parse_hhmm(c["startTime"])
+        eh, em = parse_hhmm(c["endTime"])
+        cid = f"constraint:{c['constraintId']}"
+        if c.get("date"):
+            try:
+                d = _date.fromisoformat(str(c["date"]))
+                start_loc = datetime(d.year, d.month, d.day, sh, sm, tzinfo=tz)
+                end_loc = datetime(d.year, d.month, d.day, eh, em, tzinfo=tz)
+                out.append((start_loc.astimezone(timezone.utc), end_loc.astimezone(timezone.utc), cid))
+            except Exception:
+                continue
+        elif c.get("weekdays"):
+            wset = set(c["weekdays"])
+            for offset in range(days + 1):
+                day_dt = (now_local + timedelta(days=offset)).date()
+                if day_dt.weekday() in wset:
+                    start_loc = datetime(day_dt.year, day_dt.month, day_dt.day, sh, sm, tzinfo=tz)
+                    end_loc = datetime(day_dt.year, day_dt.month, day_dt.day, eh, em, tzinfo=tz)
+                    out.append((start_loc.astimezone(timezone.utc), end_loc.astimezone(timezone.utc), cid))
+    return out
+
+
+def _occupied_intervals(
+    db: Any, user_id: str, exclude_task_id: Optional[str] = None, include_constraints: bool = True
+) -> List[Tuple[datetime, datetime, str]]:
+    """Return (start_utc, end_utc, source_id) for pending scheduled tasks & constraints."""
     intervals: List[Tuple[datetime, datetime, str]] = []
     for doc in _tasks_col(db, user_id).stream():
         if exclude_task_id and doc.id == exclude_task_id:
@@ -156,6 +254,12 @@ def _occupied_intervals(
         dur = int(data.get("estimatedDurationMinutes", 30))
         end = to_utc_datetime(data.get("scheduledEndAt")) or (start + timedelta(minutes=dur))
         intervals.append((start, end, doc.id))
+
+    if include_constraints:
+        prefs = get_user_preferences(db, user_id)
+        intervals.extend(
+            _constraint_intervals_for_horizon(db, user_id, prefs.get("timezone", "Asia/Kolkata"))
+        )
     return intervals
 
 
@@ -263,7 +367,8 @@ def find_available_slots(
     while cursor_local.astimezone(timezone.utc) + timedelta(minutes=duration_minutes) <= max_horizon:
         if _in_working_hours(cursor_local, duration_minutes, prefs):
             cand_utc = cursor_local.astimezone(timezone.utc)
-            conflict = _has_conflict(cand_utc, duration_minutes, intervals)
+            break_pad = int(prefs.get("breakMinutes", 10)) if duration_minutes >= 45 else 0
+            conflict = _has_conflict(cand_utc, duration_minutes + break_pad, intervals)
             if not conflict:
                 end_utc = cand_utc + timedelta(minutes=duration_minutes)
                 slots.append(
@@ -540,4 +645,43 @@ def get_user_productivity_patterns(db: Any, user_id: str) -> Dict[str, Any]:
         "notDoneResponses": not_done_responses,
         "snoozeResponses": snooze_responses,
         "frequentlyPostponedTasks": frequently_postponed,
+    }
+
+
+def get_next_task(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
+    """Select the single best next task based on schedule, deadline, and priority."""
+    pending = get_pending_tasks(db, user_id)
+    if not pending:
+        return None
+
+    now = utc_now()
+    prio_rank = {"high": 0, "medium": 1, "low": 2}
+
+    def _score(t: Dict[str, Any]) -> tuple:
+        sched = to_utc_datetime(t.get("scheduledStartAt"))
+        dl = to_utc_datetime(t.get("deadlineAt"))
+        is_overdue = 0 if (dl and dl < now) or (sched and sched < now) else 1
+        sched_key = sched or (now + timedelta(days=30))
+        dl_key = dl or (now + timedelta(days=30))
+        return (is_overdue, sched_key, prio_rank.get(t.get("priority", "medium"), 1), dl_key)
+
+    pending.sort(key=_score)
+    top = pending[0]
+    reasons = []
+    dl = to_utc_datetime(top.get("deadlineAt"))
+    sched = to_utc_datetime(top.get("scheduledStartAt"))
+    if dl and dl < now:
+        reasons.append("overdue deadline")
+    elif dl and dl <= now + timedelta(hours=24):
+        reasons.append("due within 24 hours")
+    if top.get("priority") == "high":
+        reasons.append("high priority")
+    if sched:
+        reasons.append("earliest scheduled slot")
+    if not reasons:
+        reasons.append("next pending item in your queue")
+
+    return {
+        **top,
+        "selectionReason": "Selected due to " + ", ".join(reasons) + ".",
     }

@@ -77,6 +77,7 @@ def schedule_reminder_job(
         "taskId": task_id,
         "scheduledAt": scheduled_at_utc,
         "status": "scheduled",
+        "deliveryState": "queued",
         "reminderType": reminder_type,
         "attemptCount": 0,
         "lastAttemptAt": None,
@@ -184,18 +185,20 @@ def record_reminder_history(
 def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
     """Poll Firestore for due scheduled reminders and dispatch FCM notifications.
 
-    Safe across restarts and multiple polls thanks to Firestore transactional claiming.
+    Queries single-field `status == 'scheduled'` and filters/sorts due jobs in Python
+    so it never fails if composite Firestore indexes have not been deployed.
     """
     recover_stale_processing_jobs(db)
     now = utc_now()
-    due_docs = (
-        _jobs_collection(db)
-        .where("status", "==", "scheduled")
-        .where("scheduledAt", "<=", now)
-        .order_by("scheduledAt")
-        .limit(limit)
-        .stream()
-    )
+    scheduled_docs = _jobs_collection(db).where("status", "==", "scheduled").stream()
+    due_pairs = []
+    for doc in scheduled_docs:
+        data = doc.to_dict() or {}
+        sched_at = to_utc_datetime(data.get("scheduledAt"))
+        if sched_at and sched_at <= now:
+            due_pairs.append((sched_at, doc))
+    due_pairs.sort(key=lambda pair: pair[0])
+    due_docs = [doc for _, doc in due_pairs[:limit]]
 
     stats = {"checked": 0, "sent": 0, "skipped": 0, "failed": 0}
 
@@ -270,7 +273,13 @@ def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
             sent_at = utc_now()
             if send_result.get("sent", 0) > 0:
                 job_ref.set(
-                    {"status": "sent", "sentAt": sent_at, "updatedAt": sent_at},
+                    {
+                        "status": "sent",
+                        "deliveryState": "accepted_by_fcm",
+                        "fcmMessageIds": send_result.get("messageIds", []),
+                        "sentAt": sent_at,
+                        "updatedAt": sent_at,
+                    },
                     merge=True,
                 )
                 task_updates: Dict[str, Any] = {
@@ -329,7 +338,9 @@ def process_due_reminders(db: Any, limit: int = 50) -> Dict[str, int]:
                 job_ref.set(
                     {
                         "status": next_status,
+                        "deliveryState": "failed" if next_status == "failed" else "attempted",
                         "error": reason,
+                        "deliveryErrors": send_result.get("errors", []),
                         "updatedAt": sent_at,
                     },
                     merge=True,

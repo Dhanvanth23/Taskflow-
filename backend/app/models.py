@@ -95,3 +95,32 @@ class AgentSettingsUpdateRequest(BaseModel):
     maxRemindersPerTask: Optional[int] = Field(default=None, ge=1, le=20)
     preferredSnoozeMinutes: Optional[List[int]] = None
     timezone: Optional[str] = Field(default=None, max_length=64)
+    sleepStartHour: Optional[int] = Field(default=None, ge=0, le=23)
+    sleepEndHour: Optional[int] = Field(default=None, ge=0, le=23)
+    breakMinutes: Optional[int] = Field(default=None, ge=0, le=60)
+    preferredTaskDuration: Optional[int] = Field(default=None, ge=10, le=240)
+    dailyCodingGoal: Optional[int] = Field(default=None, ge=1, le=20)
+
+
+class AssistantChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    clientMessageId: Optional[str] = Field(default=None, max_length=128)
+
+
+class ScheduleConstraintRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    startTime: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    endTime: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    date: Optional[str] = None
+    weekdays: List[int] = Field(default_factory=list)
+    constraintType: Literal["college", "meeting", "break", "blocked"] = "college"
+
+
+class LeetCodeLogRequest(BaseModel):
+    problemNumber: Optional[str] = Field(default=None, max_length=32)
+    problemTitle: Optional[str] = Field(default=None, max_length=200)
+    difficulty: Optional[Literal["easy", "medium", "hard"]] = None
+    durationMinutes: Optional[int] = Field(default=None, ge=1, le=600)
+    topic: Optional[str] = Field(default=None, max_length=100)
+    problemsCount: int = Field(default=1, ge=1, le=50)
+    date: Optional[str] = None

@@ -5,7 +5,7 @@ importScripts("/js/config.js");
 importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
 
-const CACHE_NAME = "taskflow-shell-v2";
+const CACHE_NAME = "taskflow-shell-v3";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -93,12 +93,15 @@ if (hasValidFirebaseConfig(tfConfig)) {
         : "Did you complete your scheduled task?");
 
     const isTest = data.notificationType === "test";
+    const includeActions = data.includeActions !== "false" && !isTest;
     const options = {
       body,
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-72.png",
       tag: `taskflow-${data.scheduledReminderId || data.taskId || "general"}`,
       renotify: true,
+      silent: false,
+      vibrate: [200, 100, 200, 100, 200],
       requireInteraction: !isTest,
       data: {
         taskId: data.taskId || "",
@@ -110,7 +113,7 @@ if (hasValidFirebaseConfig(tfConfig)) {
       }
     };
 
-    if (!isTest) {
+    if (includeActions) {
       options.actions = [
         { action: "done", title: "Done" },
         { action: "not_done", title: "Not Done" },
